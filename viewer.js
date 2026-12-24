@@ -8,6 +8,8 @@
   var target = { scale: 1, x: 0, y: 0, rotation: 0 };
   var shown = { scale: 1, x: 0, y: 0, rotation: 0 };
   var animating = false;
+  var waiting = {};        // pictures loaded ahead of time, by address
+  var report = function () {};
 
   function draw() {
     if (!current) return;
@@ -15,7 +17,14 @@
     var sideways = shown.rotation % 180 !== 0;
     var fit = Math.min(W / (sideways ? current.height : current.width),
                        H / (sideways ? current.width : current.height));
-    var w = current.width * fit, h = current.height * fit, style = current.element.style;
+    var w = current.width * fit, h = current.height * fit;
+    if (current.frame) {
+      // The video file is a 16:9 frame around the picture, so make the element that much larger.
+      var inside = Math.min(current.frame.width / current.width, current.frame.height / current.height);
+      w = current.frame.width / inside * fit;
+      h = current.frame.height / inside * fit;
+    }
+    var style = current.element.style;
     style.width = w + 'px';
     style.height = h + 'px';
     style.marginLeft = -w / 2 + 'px';
@@ -39,34 +48,79 @@
 
   function show(message) {
     var isVideo = message.kind === 'video';
-    var element = document.createElement(isVideo ? 'video' : 'img');
+    var ready = !isVideo && waiting[message.url];
+    var element = ready || document.createElement(isVideo ? 'video' : 'img');
+    delete waiting[message.url];
     var previous = current && current.element;
     if (previous && previous.pause) previous.pause();
-    current = { element: element, width: message.width, height: message.height };
+    current = { element: element, width: message.width, height: message.height, frame: message.frame, id: message.id, full: null };
     target = { scale: 1, x: 0, y: 0, rotation: 0 };
     shown = { scale: 1, x: 0, y: 0, rotation: 0 };
     draw();
-    element.addEventListener(isVideo ? 'loadeddata' : 'load', function () {
+    function appear() {
       if (current.element !== element) { element.remove(); return; }
       element.className = 'on';
       Array.prototype.slice.call(stage.children).forEach(function (child) {
         if (child !== element) {
           child.className = '';
-          setTimeout(function () { if (child.pause) { child.removeAttribute('src'); child.load(); } child.remove(); }, 300);
+          setTimeout(function () { if (current.element === child) return; if (child.pause) { child.removeAttribute('src'); child.load(); } child.remove(); }, 300);
         }
       });
-    });
-    if (isVideo) element.autoplay = true;
+    }
+    if (isVideo) {
+      element.autoplay = true;
+      element.addEventListener('loadeddata', appear);
+      ['playing', 'pause', 'ended', 'error'].forEach(function (name) {
+        element.addEventListener(name, function () {
+          if (current.element === element) report({ type: name, id: message.id, time: element.currentTime,
+            width: element.videoWidth, height: element.videoHeight, code: element.error ? element.error.code : 0 });
+        });
+      });
+    }
     // Plain src attributes on purpose: this page is HTTPS and the phone serves HTTP.
     // Browsers block fetch() there, but allow images and video from a numeric address.
-    element.src = message.url;
-    stage.appendChild(element);
+    if (ready) {
+      stage.appendChild(element);
+      element.decode().catch(function () {}).then(appear);
+    } else {
+      if (!isVideo) element.addEventListener('load', appear);
+      element.src = message.url;
+      stage.appendChild(element);
+    }
+  }
+
+  // Loads the next pictures quietly, so swiping shows them at once.
+  function preload(urls) {
+    var old = waiting;
+    waiting = {};
+    urls.forEach(function (url) {
+      waiting[url] = old[url] || new Image();
+      if (!old[url]) waiting[url].src = url;
+    });
+  }
+
+  function skip(element, seconds) {
+    var time = Math.max(0, element.currentTime + seconds);
+    if (current.full) {
+      // The first copy arrived while it was being converted, and can't jump. This one can.
+      element.src = current.full;
+      current.full = null;
+      element.addEventListener('loadedmetadata', function () {
+        element.currentTime = Math.min(element.duration || time, time);
+        element.play();
+      }, { once: true });
+    } else if (isFinite(element.duration)) {
+      element.currentTime = Math.min(element.duration, time);
+    }
   }
 
   function handle(message) {
     var element = current && current.element;
     switch (message.type) {
       case 'show': show(message); break;
+      case 'preload': preload(message.urls); break;
+      case 'full': if (current && message.id === current.id) current.full = message.url; break;
+      case 'hello': report({ type: 'hello', version: 2, screen: window.innerWidth + 'x' + window.innerHeight }); break;
       case 'view':
         target = { scale: message.scale, x: message.x, y: message.y, rotation: message.rotation };
         if (shown.rotation !== target.rotation) shown = Object.assign({}, target);
@@ -74,9 +128,7 @@
         break;
       case 'play': if (element && element.play) element.play(); break;
       case 'pause': if (element && element.pause) element.pause(); break;
-      case 'skip': if (element && element.duration) {
-        element.currentTime = Math.max(0, Math.min(element.duration, element.currentTime + message.seconds));
-      } break;
+      case 'skip': if (element && element.pause) skip(element, message.seconds); break;
     }
   }
 
@@ -86,6 +138,8 @@
   if (window.cast && cast.framework && /CrKey/.test(navigator.userAgent)) {
     var context = cast.framework.CastReceiverContext.getInstance();
     context.addCustomMessageListener(NAMESPACE, function (event) {
+      var sender = event.senderId;
+      report = function (data) { try { context.sendCustomMessage(NAMESPACE, sender, data); } catch (error) {} };
       handle(typeof event.data === 'string' ? JSON.parse(event.data) : event.data);
     });
     var options = new cast.framework.CastReceiverOptions();
