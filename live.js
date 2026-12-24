@@ -1,7 +1,7 @@
 // Experiment: shows a live picture sent over WebRTC, to measure the delay. Only loaded when a test asks for it.
 (function () {
   'use strict';
-  var peer = null, view = null, timer = null;
+  var peer = null, view = null, timer = null, tell = function () {};
 
   function fill(element) {
     if (view) view.remove();
@@ -10,15 +10,22 @@
     document.body.appendChild(element);
   }
 
-  // Way 1: a normal WebRTC video track.
+  // Way 1: normal WebRTC tracks. The picture and its sound arrive as two tracks of one stream.
+  var stream = null;
   function showTrack(event) {
     try { event.receiver.playoutDelayHint = 0; } catch (error) {}
     try { event.receiver.jitterBufferTarget = 0; } catch (error) {}
+    if (stream) { stream.addTrack(event.track); return; }
+    stream = new MediaStream([event.track]);
     var video = document.createElement('video');
-    video.muted = true; video.autoplay = true; video.playsInline = true;
-    video.srcObject = new MediaStream([event.track]);
+    video.autoplay = true; video.playsInline = true;
+    video.srcObject = stream;
     fill(video);
-    video.play().catch(function () {});
+    video.play().catch(function (error) {
+      tell({ type: 'live-note', text: 'play: ' + error });
+      video.muted = true;                 // rather a silent picture than none
+      video.play().catch(function () {});
+    });
   }
 
   // Way 2: H.264 over a data channel, decoded and drawn by this page.
@@ -49,18 +56,24 @@
 
   function stats(report) {
     peer.getStats().then(function (all) {
+      var sound = '', picture = null;
       all.forEach(function (s) {
+        if (s.type === 'inbound-rtp' && (s.kind || s.mediaType) === 'audio') {
+          sound = 'sound buffer ' + (s.jitterBufferEmittedCount ? Math.round(s.jitterBufferDelay / s.jitterBufferEmittedCount * 1000) : '-') + ' ms, lost ' + s.packetsLost + ', filled in ' + s.concealedSamples;
+        }
         if (s.type === 'inbound-rtp' && s.kind === 'video') {
-          report({ type: 'live-stats', decoded: s.framesDecoded, dropped: s.framesDropped, size: s.frameWidth + 'x' + s.frameHeight,
+          picture = ({ type: 'live-stats', decoded: s.framesDecoded, dropped: s.framesDropped, size: s.frameWidth + 'x' + s.frameHeight,
                    buffer: s.jitterBufferEmittedCount ? Math.round(s.jitterBufferDelay / s.jitterBufferEmittedCount * 1000) : null,
                    decode: s.framesDecoded ? Math.round(s.totalDecodeTime / s.framesDecoded * 1000) : null, decoder: s.decoderImplementation });
         }
       });
+      if (picture) { picture.sound = sound; report(picture); }
     }).catch(function () {});
   }
 
   window.screenlinkLive = function (message, report) {
-    if (peer) { peer.close(); clearInterval(timer); if (view) view.remove(); view = null; peer = null; }
+    if (peer) { peer.close(); clearInterval(timer); if (view) view.remove(); view = null; peer = null; stream = null; }
+    tell = report;
     if (message.type !== 'live-offer') return;
     peer = new RTCPeerConnection();
     peer.ontrack = showTrack;
