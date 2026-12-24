@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ScreenLink: send a picture to your TV</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 17px/1.5 system-ui, sans-serif; max-width: 34rem; margin: 3rem auto; padding: 0 1.25rem; }
+  img { display: block; width: 100%; max-height: 50vh; object-fit: contain; margin: 1rem 0; }
+  .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin: 1rem 0; }
+  button { font: inherit; padding: .4rem .9rem; }
+  google-cast-launcher { width: 32px; height: 32px; cursor: pointer; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<h1>ScreenLink</h1>
+<p>Show a picture from this computer on a Chromecast TV. It goes straight to the TV over your network and is not uploaded anywhere.</p>
+<div class="row">
+  <input type="file" id="file" accept="image/*" aria-label="Choose a picture">
+  <google-cast-launcher title="Choose a TV"></google-cast-launcher>
+</div>
+<p id="status" role="status">Choose a picture, then select the Cast icon.</p>
+<img id="preview" alt="The picture you chose" hidden>
+<div class="row" id="controls" hidden>
+  <button data-do="in">Zoom in</button>
+  <button data-do="out">Zoom out</button>
+  <button data-do="left">Left</button>
+  <button data-do="right">Right</button>
+  <button data-do="up">Up</button>
+  <button data-do="down">Down</button>
+  <button data-do="rotate">Rotate</button>
+  <button data-do="reset">Reset</button>
+</div>
+<script src="send.js"></script>
+<script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
+</body>
+</html>

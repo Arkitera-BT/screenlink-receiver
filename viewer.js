@@ -1,0 +1,98 @@
+// The TV side: shows one photo or video and follows the phone's pan and zoom.
+// Uses the same math as Sources/Viewer/ViewState.swift.
+(function () {
+  'use strict';
+  var NAMESPACE = 'urn:x-cast:tvlink.viewer';
+  var stage = document.getElementById('stage');
+  var current = null;      // { element, width, height }
+  var target = { scale: 1, x: 0, y: 0, rotation: 0 };
+  var shown = { scale: 1, x: 0, y: 0, rotation: 0 };
+  var animating = false;
+
+  function draw() {
+    if (!current) return;
+    var W = window.innerWidth, H = window.innerHeight;
+    var sideways = shown.rotation % 180 !== 0;
+    var fit = Math.min(W / (sideways ? current.height : current.width),
+                       H / (sideways ? current.width : current.height));
+    var w = current.width * fit, h = current.height * fit, style = current.element.style;
+    style.width = w + 'px';
+    style.height = h + 'px';
+    style.marginLeft = -w / 2 + 'px';
+    style.marginTop = -h / 2 + 'px';
+    style.transform = 'translate(' + shown.x * W + 'px,' + shown.y * H + 'px) rotate(' +
+                      shown.rotation + 'deg) scale(' + shown.scale + ')';
+  }
+
+  // Ease towards the newest position so 30 updates a second look smooth.
+  function step() {
+    var moving = false;
+    ['scale', 'x', 'y'].forEach(function (key) {
+      var gap = target[key] - shown[key];
+      if (Math.abs(gap) < 0.0005) { shown[key] = target[key]; }
+      else { shown[key] += gap * 0.35; moving = true; }
+    });
+    draw();
+    animating = moving;
+    if (moving) requestAnimationFrame(step);
+  }
+
+  function show(message) {
+    var isVideo = message.kind === 'video';
+    var element = document.createElement(isVideo ? 'video' : 'img');
+    var previous = current && current.element;
+    if (previous && previous.pause) previous.pause();
+    current = { element: element, width: message.width, height: message.height };
+    target = { scale: 1, x: 0, y: 0, rotation: 0 };
+    shown = { scale: 1, x: 0, y: 0, rotation: 0 };
+    draw();
+    element.addEventListener(isVideo ? 'loadeddata' : 'load', function () {
+      if (current.element !== element) { element.remove(); return; }
+      element.className = 'on';
+      Array.prototype.slice.call(stage.children).forEach(function (child) {
+        if (child !== element) {
+          child.className = '';
+          setTimeout(function () { if (child.pause) { child.removeAttribute('src'); child.load(); } child.remove(); }, 300);
+        }
+      });
+    });
+    if (isVideo) element.autoplay = true;
+    // Plain src attributes on purpose: this page is HTTPS and the phone serves HTTP.
+    // Browsers block fetch() there, but allow images and video from a numeric address.
+    element.src = message.url;
+    stage.appendChild(element);
+  }
+
+  function handle(message) {
+    var element = current && current.element;
+    switch (message.type) {
+      case 'show': show(message); break;
+      case 'view':
+        target = { scale: message.scale, x: message.x, y: message.y, rotation: message.rotation };
+        if (shown.rotation !== target.rotation) shown = Object.assign({}, target);
+        if (!animating) { animating = true; requestAnimationFrame(step); }
+        break;
+      case 'play': if (element && element.play) element.play(); break;
+      case 'pause': if (element && element.pause) element.pause(); break;
+      case 'skip': if (element && element.duration) {
+        element.currentTime = Math.max(0, Math.min(element.duration, element.currentTime + message.seconds));
+      } break;
+    }
+  }
+
+  window.addEventListener('resize', draw);
+  window.tvlinkHandle = handle;    // for testing in a normal browser
+
+  if (window.cast && cast.framework && /CrKey/.test(navigator.userAgent)) {
+    var context = cast.framework.CastReceiverContext.getInstance();
+    context.addCustomMessageListener(NAMESPACE, function (event) {
+      handle(typeof event.data === 'string' ? JSON.parse(event.data) : event.data);
+    });
+    var options = new cast.framework.CastReceiverOptions();
+    options.disableIdleTimeout = true;
+    options.skipPlayersLoad = true;
+    options.customNamespaces = {};
+    options.customNamespaces[NAMESPACE] = cast.framework.system.MessageType.JSON;
+    context.start(options);
+  }
+})();
