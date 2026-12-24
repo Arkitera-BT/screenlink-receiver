@@ -22,11 +22,36 @@
       lastShown = data.expectedDisplayTime;
       if (data.receiveTime) waits.push(data.expectedDisplayTime - data.receiveTime);
       shownCount = data.presentedFrames;
+      if (data.receiveTime) keepBeat(data.receiveTime + (data.processingDuration || 0) * 1000);
       if (view === video) video.requestVideoFrameCallback(next);
     });
   }
   var draws = [], lastDraw = 0;
+  // Tells the phone when to send, so that each picture is ready just before the page draws.
+  var ready = [], beats = [], sentBeat = 0;
+  function keepBeat(time) {
+    ready.push(time);
+    if (ready.length < 20 || beats.length < 60) return;
+    var steps = Math.round((beats[beats.length - 1] - beats[0]) / middleStep()), period = (beats[beats.length - 1] - beats[0]) / steps;
+    var origin = beats[beats.length - 1], x = 0, y = 0;
+    var angles = ready.map(function (t) { return ((t - origin) / period - Math.floor((t - origin) / period)) * 2 * Math.PI; });
+    angles.forEach(function (a) { x += Math.cos(a); y += Math.sin(a); });
+    var mean = Math.atan2(y, x);
+    var off = angles.map(function (a) { return Math.atan2(Math.sin(a - mean), Math.cos(a - mean)) / 2 / Math.PI * period; }).sort(function (a, b) { return a - b; });
+    var late = off[Math.floor(off.length * 0.9)], position = mean / 2 / Math.PI * period;
+    var shift = period - (options.aim === undefined ? 6 : options.aim) - Math.min(late, period / 3) - position;
+    shift -= Math.round(shift / period) * period;
+    ready = [];
+    beatText = 'beat ' + period.toFixed(2) + ' shift ' + Math.round(shift) + ' spread ' + Math.round(late - off[Math.floor(off.length * 0.1)]);
+    if (options.aim !== null) tell({ type: 'live-beat', period: period, shift: Math.abs(shift) < 1.5 ? 0 : shift * 0.7 });
+  }
+  var beatText = '';
+  function middleStep() {
+    var list = []; for (var i = 1; i < beats.length; i++) list.push(beats[i] - beats[i - 1]);
+    return list.sort(function (a, b) { return a - b; })[Math.floor(list.length / 2)];
+  }
   function watchPage(now) {
+    beats.push(now); if (beats.length > 300) beats.shift();
     if (lastDraw && draws.length < 400) draws.push(now - lastDraw);
     lastDraw = now;
     if (peer) requestAnimationFrame(watchPage);
@@ -35,7 +60,7 @@
     var sorted = gaps.slice().sort(function (a, b) { return a - b; }), wait = waits.slice().sort(function (a, b) { return a - b; });
     function at(list, part) { return list.length ? Math.round(list[Math.min(list.length - 1, Math.floor(list.length * part))]) : '-'; }
     var text = gaps.length + ' shown, middle ' + at(sorted, 0.5) + ', 95% ' + at(sorted, 0.95) + ', longest ' + at(sorted, 1) +
-      ', uneven ' + gaps.filter(function (gap) { return gap < 25 || gap > 42; }).length + ', page draws every ' + at(draws.sort(function (a, b) { return a - b; }), 0.5) + ', after arriving ' + at(wait, 0.5) + '-' + at(wait, 0.95);
+      ', uneven ' + gaps.filter(function (gap) { return gap < 25 || gap > 42; }).length + ', ' + beatText + ', page draws every ' + at(draws.sort(function (a, b) { return a - b; }), 0.5) + ', after arriving ' + at(wait, 0.5) + '-' + at(wait, 0.95);
     gaps = []; waits = []; draws = [];
     return text;
   }
@@ -109,7 +134,7 @@
   }
 
   window.screenlinkLive = function (message, report) {
-    if (peer) { peer.close(); clearInterval(timer); if (view) view.remove(); view = null; peer = null; stream = null; if (speaker) speaker.remove(); speaker = null; gaps = []; waits = []; lastShown = 0; }
+    if (peer) { peer.close(); clearInterval(timer); if (view) view.remove(); view = null; peer = null; stream = null; if (speaker) speaker.remove(); speaker = null; gaps = []; waits = []; lastShown = 0; ready = []; beats = []; }
     options = message;
     tell = report;
     if (message.type !== 'live-offer') { document.getElementById('connecting').hidden = true; return; }

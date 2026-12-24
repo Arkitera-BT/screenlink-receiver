@@ -161,7 +161,7 @@
     if (window.screenlinkLive) { window.screenlinkLive(message, report); return; }
     if (message.type !== 'live-offer') return;
     var script = document.createElement('script');
-    script.src = 'live.js?5';
+    script.src = 'live.js?6';
     script.onload = function () { window.screenlinkLive(message, report); };
     document.body.appendChild(script);
   }
