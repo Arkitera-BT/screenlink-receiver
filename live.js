@@ -14,7 +14,7 @@
   var stream = null, options = {}, speaker = null;
 
   // How evenly pictures appear on the screen, in milliseconds between them.
-  var gaps = [], lastShown = 0, shownCount = 0, waits = [];
+  var gaps = [], lastShown = 0, shownCount = 0, waits = [], arrivals = [], works = [], lastArrival = 0, lastStamp = 0, countedBefore = 0;
   function watch(video) {
     if (!video.requestVideoFrameCallback) return;
     video.requestVideoFrameCallback(function next(now, data) {
@@ -22,6 +22,11 @@
       lastShown = data.expectedDisplayTime;
       if (data.receiveTime) waits.push(data.expectedDisplayTime - data.receiveTime);
       shownCount = data.presentedFrames;
+      if (data.receiveTime) {
+        if (lastArrival) arrivals.push((data.receiveTime - lastArrival) - (data.rtpTimestamp - lastStamp) / 90);
+        lastArrival = data.receiveTime; lastStamp = data.rtpTimestamp;
+        works.push((data.processingDuration || 0) * 1000);
+      }
       if (data.receiveTime) keepBeat(data.receiveTime + (data.processingDuration || 0) * 1000);
       if (view === video) video.requestVideoFrameCallback(next);
     });
@@ -59,9 +64,10 @@
   function evenness() {
     var sorted = gaps.slice().sort(function (a, b) { return a - b; }), wait = waits.slice().sort(function (a, b) { return a - b; });
     function at(list, part) { return list.length ? Math.round(list[Math.min(list.length - 1, Math.floor(list.length * part))]) : '-'; }
-    var text = gaps.length + ' shown, middle ' + at(sorted, 0.5) + ', 95% ' + at(sorted, 0.95) + ', longest ' + at(sorted, 1) +
+    function range(list) { list.sort(function (a, b) { return a - b; }); return at(list, 0.05) + '..' + at(list, 0.5) + '..' + at(list, 0.95); }
+    var text = (shownCount - countedBefore) + ' really, arrival wobble ' + range(arrivals) + ', decoding ' + range(works) + ', ' + gaps.length + ' shown, middle ' + at(sorted, 0.5) + ', 95% ' + at(sorted, 0.95) + ', longest ' + at(sorted, 1) +
       ', uneven ' + gaps.filter(function (gap) { return gap < 25 || gap > 42; }).length + ', ' + beatText + ', page draws every ' + at(draws.sort(function (a, b) { return a - b; }), 0.5) + ', after arriving ' + at(wait, 0.5) + '-' + at(wait, 0.95);
-    gaps = []; waits = []; draws = [];
+    gaps = []; waits = []; draws = []; arrivals = []; works = []; countedBefore = shownCount;
     return text;
   }
   function showTrack(event) {
@@ -134,7 +140,7 @@
   }
 
   window.screenlinkLive = function (message, report) {
-    if (peer) { peer.close(); clearInterval(timer); if (view) view.remove(); view = null; peer = null; stream = null; if (speaker) speaker.remove(); speaker = null; gaps = []; waits = []; lastShown = 0; ready = []; beats = []; }
+    if (peer) { peer.close(); clearInterval(timer); if (view) view.remove(); view = null; peer = null; stream = null; if (speaker) speaker.remove(); speaker = null; gaps = []; waits = []; lastShown = 0; lastArrival = 0; countedBefore = 0; ready = []; beats = []; }
     options = message;
     tell = report;
     if (message.type !== 'live-offer') { document.getElementById('connecting').hidden = true; return; }
