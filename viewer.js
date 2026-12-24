@@ -168,7 +168,7 @@
         if (!animating) { animating = true; requestAnimationFrame(step); }
         break;
       case 'live-wait': say('Connecting…', false); break;
-      case 'live-quality': say('Switching quality…', true); hushSoon(message.changesSize); break;
+      case 'live-quality': say('Switching to ' + message.name, true); hushSoon(message.changesSize); break;
       case 'live-offer': case 'live-stop': live(message); break;
       case 'play': if (element && element.play) element.play(); break;
       case 'pause': if (element && element.pause) element.pause(); break;
@@ -181,7 +181,7 @@
     if (window.screenlinkLive) { window.screenlinkLive(message, report); return; }
     if (message.type !== 'live-offer') return;
     var script = document.createElement('script');
-    script.src = 'live.js?9';
+    script.src = 'live.js?10';
     script.onload = function () { window.screenlinkLive(message, report); };
     document.body.appendChild(script);
   }
