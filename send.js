@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var APP_ID = 'D54E488D';
-  var NAMESPACE = 'urn:x-cast:tvlink.viewer';
+  var NAMESPACE = 'urn:x-cast:screenlink.viewer';
   var LIMIT = 60000;       // a Cast message can't be larger than 64 KB
   var picture = null;      // { url, width, height }
   var view = { scale: 1, x: 0, y: 0, rotation: 0 };

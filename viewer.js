@@ -2,7 +2,7 @@
 // Uses the same math as Sources/Viewer/ViewState.swift.
 (function () {
   'use strict';
-  var NAMESPACE = 'urn:x-cast:tvlink.viewer';
+  var NAMESPACE = 'urn:x-cast:screenlink.viewer';
   var stage = document.getElementById('stage');
   var current = null;      // { element, width, height }
   var target = { scale: 1, x: 0, y: 0, rotation: 0 };
@@ -81,7 +81,7 @@
   }
 
   window.addEventListener('resize', draw);
-  window.tvlinkHandle = handle;    // for testing in a normal browser
+  window.screenlinkHandle = handle;    // for testing in a normal browser
 
   if (window.cast && cast.framework && /CrKey/.test(navigator.userAgent)) {
     var context = cast.framework.CastReceiverContext.getInstance();
