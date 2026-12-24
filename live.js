@@ -25,12 +25,18 @@
       if (view === video) video.requestVideoFrameCallback(next);
     });
   }
+  var draws = [], lastDraw = 0;
+  function watchPage(now) {
+    if (lastDraw && draws.length < 400) draws.push(now - lastDraw);
+    lastDraw = now;
+    if (peer) requestAnimationFrame(watchPage);
+  }
   function evenness() {
     var sorted = gaps.slice().sort(function (a, b) { return a - b; }), wait = waits.slice().sort(function (a, b) { return a - b; });
     function at(list, part) { return list.length ? Math.round(list[Math.min(list.length - 1, Math.floor(list.length * part))]) : '-'; }
     var text = gaps.length + ' shown, middle ' + at(sorted, 0.5) + ', 95% ' + at(sorted, 0.95) + ', longest ' + at(sorted, 1) +
-      ', uneven ' + gaps.filter(function (gap) { return gap < 25 || gap > 42; }).length + ', after arriving ' + at(wait, 0.5) + '-' + at(wait, 0.95);
-    gaps = []; waits = [];
+      ', uneven ' + gaps.filter(function (gap) { return gap < 25 || gap > 42; }).length + ', page draws every ' + at(draws.sort(function (a, b) { return a - b; }), 0.5) + ', after arriving ' + at(wait, 0.5) + '-' + at(wait, 0.95);
+    gaps = []; waits = []; draws = [];
     return text;
   }
   function showTrack(event) {
@@ -108,6 +114,8 @@
     tell = report;
     if (message.type !== 'live-offer') { document.getElementById('connecting').hidden = true; return; }
     peer = new RTCPeerConnection();
+    lastDraw = 0;
+    requestAnimationFrame(watchPage);
     peer.ontrack = showTrack;
     peer.ondatachannel = function (event) {
       try { showChannel(event.channel, report); } catch (error) { report({ type: 'live-error', text: String(error) }); }
