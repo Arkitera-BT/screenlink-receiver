@@ -4,6 +4,7 @@
   'use strict';
   var NAMESPACE = 'urn:x-cast:screenlink.viewer';
   var stage = document.getElementById('stage');
+  var connecting = document.getElementById('connecting');
   var current = null;      // { element, width, height }
   var target = { scale: 1, x: 0, y: 0, rotation: 0 };
   var shown = { scale: 1, x: 0, y: 0, rotation: 0 };
@@ -137,7 +138,7 @@
   function handle(message) {
     var element = current && current.element;
     switch (message.type) {
-      case 'show': show(message); break;
+      case 'show': connecting.hidden = true; show(message); break;
       case 'preload': preload(message.urls); break;
       case 'sharp': sharpen(message); break;
       case 'full': if (current && message.id === current.id) current.full = message.url; break;
@@ -147,6 +148,7 @@
         if (shown.rotation !== target.rotation) shown = Object.assign({}, target);
         if (!animating) { animating = true; requestAnimationFrame(step); }
         break;
+      case 'live-wait': connecting.hidden = false; break;
       case 'live-offer': case 'live-stop': live(message); break;
       case 'play': if (element && element.play) element.play(); break;
       case 'pause': if (element && element.pause) element.pause(); break;
@@ -159,7 +161,7 @@
     if (window.screenlinkLive) { window.screenlinkLive(message, report); return; }
     if (message.type !== 'live-offer') return;
     var script = document.createElement('script');
-    script.src = 'live.js?2';
+    script.src = 'live.js?3';
     script.onload = function () { window.screenlinkLive(message, report); };
     document.body.appendChild(script);
   }

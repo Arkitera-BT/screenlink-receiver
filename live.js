@@ -20,6 +20,7 @@
     var video = document.createElement('video');
     video.autoplay = true; video.playsInline = true;
     video.srcObject = stream;
+    video.addEventListener('playing', function () { document.getElementById('connecting').hidden = true; });
     fill(video);
     video.play().catch(function (error) {
       tell({ type: 'live-note', text: 'play: ' + error });
@@ -74,7 +75,7 @@
   window.screenlinkLive = function (message, report) {
     if (peer) { peer.close(); clearInterval(timer); if (view) view.remove(); view = null; peer = null; stream = null; }
     tell = report;
-    if (message.type !== 'live-offer') return;
+    if (message.type !== 'live-offer') { document.getElementById('connecting').hidden = true; return; }
     peer = new RTCPeerConnection();
     peer.ontrack = showTrack;
     peer.ondatachannel = function (event) {
