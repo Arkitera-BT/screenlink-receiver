@@ -181,7 +181,7 @@
     if (window.screenlinkLive) { window.screenlinkLive(message, report); return; }
     if (message.type !== 'live-offer') return;
     var script = document.createElement('script');
-    script.src = 'live.js?10';
+    script.src = 'live.js?11';
     script.onload = function () { window.screenlinkLive(message, report); };
     document.body.appendChild(script);
   }

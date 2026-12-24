@@ -60,6 +60,7 @@
     return list.sort(function (a, b) { return a - b; })[Math.floor(list.length / 2)];
   }
   function watchPage(now) {
+    if (now === beats[beats.length - 1]) return;      // a second round, left from an earlier offer
     beats.push(now); if (beats.length > 300) beats.shift();
     if (lastDraw && draws.length < 400) draws.push(now - lastDraw);
     lastDraw = now;
