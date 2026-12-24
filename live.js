@@ -181,6 +181,10 @@
         return new Promise(function (done) {
           if (peer.iceGatheringState === 'complete') return done();
           peer.onicegatheringstatechange = function () { if (peer.iceGatheringState === 'complete') done(); };
+          // Both are on the same network, so the first address is enough. Finding all of them can take much longer.
+          peer.onicecandidate = function (event) {
+            if (event.candidate && / udp /i.test(event.candidate.candidate)) setTimeout(done, 30);
+          };
           setTimeout(done, 1500);
         });
       })

@@ -161,7 +161,7 @@
       case 'preload': preload(message.urls); break;
       case 'sharp': sharpen(message); break;
       case 'full': if (current && message.id === current.id) current.full = message.url; break;
-      case 'hello': report({ type: 'hello', version: 3, screen: window.innerWidth + 'x' + window.innerHeight, density: window.devicePixelRatio }); break;
+      case 'hello': report({ type: 'hello', version: 3, screen: window.innerWidth + 'x' + window.innerHeight, density: window.devicePixelRatio, loading: loading() }); break;
       case 'view':
         target = { scale: message.scale, x: message.x, y: message.y, rotation: message.rotation };
         if (shown.rotation !== target.rotation) shown = Object.assign({}, target);
@@ -179,12 +179,21 @@
   // An experiment with live pictures. Its code is only loaded when asked for.
   function live(message) {
     if (window.screenlinkLive) { window.screenlinkLive(message, report); return; }
-    if (message.type !== 'live-offer') return;
-    var script = document.createElement('script');
-    script.src = 'live.js?12';
-    script.onload = function () { window.screenlinkLive(message, report); };
-    document.body.appendChild(script);
+    // It's still loading.
+    document.getElementById('live').addEventListener('load', function () { window.screenlinkLive(message, report); });
   }
+
+  // When each part of the page was there, in milliseconds since the TV started to open it.
+  var ready = 0, asked = 0;
+  function loading() {
+    var parts = performance.getEntriesByType('resource').map(function (e) {
+      return e.name.replace(/.*\//, '') + ' ' + Math.round(e.startTime) + '-' + Math.round(e.responseEnd);
+    });
+    var page = performance.getEntriesByType('navigation')[0];
+    return (page ? 'page ' + Math.round(page.requestStart) + '-' + Math.round(page.responseEnd) + ', ' : '') + parts.join(', ')
+      + ', started ' + Math.round(started) + ', ready ' + Math.round(ready) + ', asked ' + Math.round(asked);
+  }
+  var started = performance.now();
 
   window.addEventListener('resize', draw);
   window.screenlinkHandle = handle;    // for testing in a normal browser
@@ -193,6 +202,7 @@
     var context = cast.framework.CastReceiverContext.getInstance();
     context.addCustomMessageListener(NAMESPACE, function (event) {
       var sender = event.senderId;
+      if (!asked) asked = performance.now();
       report = function (data) { try { context.sendCustomMessage(NAMESPACE, sender, data); } catch (error) {} };
       handle(typeof event.data === 'string' ? JSON.parse(event.data) : event.data);
     });
@@ -201,6 +211,7 @@
     options.skipPlayersLoad = true;
     options.customNamespaces = {};
     options.customNamespaces[NAMESPACE] = cast.framework.system.MessageType.JSON;
+    context.addEventListener(cast.framework.system.EventType.READY, function () { ready = performance.now(); });
     context.start(options);
   }
 })();
