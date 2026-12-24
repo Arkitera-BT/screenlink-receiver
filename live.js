@@ -26,6 +26,8 @@
         if (lastArrival) arrivals.push((data.receiveTime - lastArrival) - (data.rtpTimestamp - lastStamp) / 90);
         lastArrival = data.receiveTime; lastStamp = data.rtpTimestamp;
         works.push((data.processingDuration || 0) * 1000);
+        recentWork.push((data.processingDuration || 0) * 1000);
+        recentWait.push(data.expectedDisplayTime - data.receiveTime);
       }
       if (data.receiveTime) keepBeat(data.receiveTime + (data.processingDuration || 0) * 1000);
       if (view === video) video.requestVideoFrameCallback(next);
@@ -48,9 +50,11 @@
     shift -= Math.round(shift / period) * period;
     ready = [];
     beatText = 'beat ' + period.toFixed(2) + ' shift ' + Math.round(shift) + ' spread ' + Math.round(late - off[Math.floor(off.length * 0.1)]);
-    if (options.aim !== null) tell({ type: 'live-beat', period: period, shift: Math.abs(shift) < 1.5 ? 0 : shift * 0.7 });
+    if (options.aim !== null) tell({ type: 'live-beat', period: period, shift: Math.abs(shift) < 1.5 ? 0 : shift * 0.7, work: middle(recentWork), wait: middle(recentWait) });
+    recentWork = []; recentWait = [];
   }
-  var beatText = '';
+  var beatText = '', recentWork = [], recentWait = [];
+  function middle(list) { return list.sort(function (a, b) { return a - b; })[Math.floor(list.length / 2)] || 0; }
   function middleStep() {
     var list = []; for (var i = 1; i < beats.length; i++) list.push(beats[i] - beats[i - 1]);
     return list.sort(function (a, b) { return a - b; })[Math.floor(list.length / 2)];
@@ -140,7 +144,7 @@
   }
 
   window.screenlinkLive = function (message, report) {
-    if (peer) { peer.close(); clearInterval(timer); if (view) view.remove(); view = null; peer = null; stream = null; if (speaker) speaker.remove(); speaker = null; gaps = []; waits = []; lastShown = 0; lastArrival = 0; countedBefore = 0; ready = []; beats = []; }
+    if (peer) { peer.close(); clearInterval(timer); if (view) view.remove(); view = null; peer = null; stream = null; if (speaker) speaker.remove(); speaker = null; gaps = []; waits = []; lastShown = 0; lastArrival = 0; countedBefore = 0; ready = []; beats = []; recentWork = []; recentWait = []; }
     options = message;
     tell = report;
     if (message.type !== 'live-offer') { document.getElementById('connecting').hidden = true; return; }
