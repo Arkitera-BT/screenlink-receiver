@@ -147,10 +147,21 @@
         if (shown.rotation !== target.rotation) shown = Object.assign({}, target);
         if (!animating) { animating = true; requestAnimationFrame(step); }
         break;
+      case 'live-offer': case 'live-stop': live(message); break;
       case 'play': if (element && element.play) element.play(); break;
       case 'pause': if (element && element.pause) element.pause(); break;
       case 'skip': if (element && element.pause) skip(element, message.seconds); break;
     }
+  }
+
+  // An experiment with live pictures. Its code is only loaded when asked for.
+  function live(message) {
+    if (window.screenlinkLive) { window.screenlinkLive(message, report); return; }
+    if (message.type !== 'live-offer') return;
+    var script = document.createElement('script');
+    script.src = 'live.js?1';
+    script.onload = function () { window.screenlinkLive(message, report); };
+    document.body.appendChild(script);
   }
 
   window.addEventListener('resize', draw);
