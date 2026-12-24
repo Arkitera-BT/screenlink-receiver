@@ -18,6 +18,7 @@
   function watch(video) {
     if (!video.requestVideoFrameCallback) return;
     video.requestVideoFrameCallback(function next(now, data) {
+      newestAt = performance.now();
       if (lastShown) gaps.push(data.expectedDisplayTime - lastShown);
       lastShown = data.expectedDisplayTime;
       if (data.receiveTime) waits.push(data.expectedDisplayTime - data.receiveTime);
@@ -34,6 +35,16 @@
     });
   }
   var draws = [], lastDraw = 0;
+
+  // When a piece of a picture is lost for good, the browser waits 2 to 3 seconds before it asks for a complete one. The
+  // phone sends at least 4 pictures a second, even of a still screen, so ask much sooner.
+  var newestAt = 0, askedAt = 0, stuckTimer = null;
+  function watchStuck() {
+    var now = performance.now();
+    if (!peer || peer.connectionState !== 'connected' || !newestAt || now - newestAt < 600 || now - askedAt < 500) return;
+    askedAt = now;
+    tell({ type: 'live-stuck' });
+  }
   // Tells the phone when to send, so that each picture is ready just before the page draws.
   var ready = [], beats = [], sentBeat = 0;
   function keepBeat(time) {
@@ -150,7 +161,8 @@
     tell = report;
     if (message.type !== 'live-offer') { document.getElementById('connecting').hidden = true; return; }
     peer = new RTCPeerConnection();
-    lastDraw = 0;
+    lastDraw = 0; newestAt = 0;
+    clearInterval(stuckTimer); stuckTimer = setInterval(watchStuck, 100);
     requestAnimationFrame(watchPage);
     peer.ontrack = showTrack;
     peer.ondatachannel = function (event) {
