@@ -1,5 +1,5 @@
 // The TV side: shows one photo or video and follows the phone's pan and zoom.
-// Uses the same math as Sources/Viewer/ViewState.swift.
+// Positions are in units of the TV's size (see onTV in Sources/Viewer/ViewState.swift).
 (function () {
   'use strict';
   var NAMESPACE = 'urn:x-cast:screenlink.viewer';
