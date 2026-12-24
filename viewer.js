@@ -60,6 +60,7 @@
     function appear() {
       if (current.element !== element) { element.remove(); return; }
       element.className = 'on';
+      report({ type: 'shown', id: message.id });
       Array.prototype.slice.call(stage.children).forEach(function (child) {
         if (child !== element) {
           child.className = '';
@@ -95,8 +96,27 @@
     waiting = {};
     urls.forEach(function (url) {
       waiting[url] = old[url] || new Image();
-      if (!old[url]) waiting[url].src = url;
+      if (old[url]) return;
+      waiting[url].src = url;
+      waiting[url].decode().catch(function () {});      // decoding is the slow part on a TV
     });
+  }
+
+  // Swaps in a more detailed copy of the same photo once it's ready, without a flicker.
+  function sharpen(message) {
+    if (!current || message.id !== current.id) return;
+    var old = current.element, element = new Image();
+    element.src = message.url;
+    element.decode().then(function () {
+      if (!current || current.element !== old) return;
+      element.className = 'on';
+      element.style.transition = 'none';
+      current.element = element;
+      draw();
+      stage.appendChild(element);
+      setTimeout(function () { old.remove(); }, 100);
+      report({ type: 'sharp', id: message.id });
+    }).catch(function () {});
   }
 
   function skip(element, seconds) {
@@ -119,8 +139,9 @@
     switch (message.type) {
       case 'show': show(message); break;
       case 'preload': preload(message.urls); break;
+      case 'sharp': sharpen(message); break;
       case 'full': if (current && message.id === current.id) current.full = message.url; break;
-      case 'hello': report({ type: 'hello', version: 2, screen: window.innerWidth + 'x' + window.innerHeight }); break;
+      case 'hello': report({ type: 'hello', version: 3, screen: window.innerWidth + 'x' + window.innerHeight, density: window.devicePixelRatio }); break;
       case 'view':
         target = { scale: message.scale, x: message.x, y: message.y, rotation: message.rotation };
         if (shown.rotation !== target.rotation) shown = Object.assign({}, target);
