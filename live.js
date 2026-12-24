@@ -155,7 +155,11 @@
     peer.ondatachannel = function (event) {
       try { showChannel(event.channel, report); } catch (error) { report({ type: 'live-error', text: String(error) }); }
     };
-    peer.onconnectionstatechange = function () { report({ type: 'live-state', state: peer && peer.connectionState }); };
+    peer.onconnectionstatechange = function () {
+      var label = document.getElementById('connecting'), state = peer && peer.connectionState;
+      if (state === 'disconnected') window.screenlinkSay('Connecting…', true);
+      if (state === 'connected' && stream && view && view.currentTime > 0) label.hidden = true;
+      report({ type: 'live-state', state: state }); };
     report({ type: 'live-info', agent: navigator.userAgent, webCodecs: typeof VideoDecoder });
     peer.setRemoteDescription({ type: 'offer', sdp: message.sdp })
       .then(function () { return peer.createAnswer(); })

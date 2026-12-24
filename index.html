@@ -9,13 +9,15 @@
   #stage > .on { opacity: 1; }
   #connecting { position: fixed; left: 0; right: 0; top: 50%; transform: translateY(-50%); z-index: 10; text-align: center;
                 font: 500 4.4vh/1.4 Roboto, sans-serif; color: #fff; }
+  #connecting.over { top: auto; bottom: 7vh; transform: none; }
+  #connecting.over span { background: rgba(0, 0, 0, .7); border-radius: 1.6vh; padding: 1.4vh 3vh; }
   #connecting[hidden] { display: none; }
 </style>
 <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
 </head>
 <body>
 <div id="stage"></div>
-<div id="connecting" hidden>Connecting…</div>
-<script src="viewer.js?11"></script>
+<div id="connecting" hidden><span></span></div>
+<script src="viewer.js?12"></script>
 </body>
 </html>
