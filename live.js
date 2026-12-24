@@ -11,10 +11,39 @@
   }
 
   // Way 1: normal WebRTC tracks. The picture and its sound arrive as two tracks of one stream.
-  var stream = null;
+  var stream = null, options = {}, speaker = null;
+
+  // How evenly pictures appear on the screen, in milliseconds between them.
+  var gaps = [], lastShown = 0, shownCount = 0, waits = [];
+  function watch(video) {
+    if (!video.requestVideoFrameCallback) return;
+    video.requestVideoFrameCallback(function next(now, data) {
+      if (lastShown) gaps.push(data.expectedDisplayTime - lastShown);
+      lastShown = data.expectedDisplayTime;
+      if (data.receiveTime) waits.push(data.expectedDisplayTime - data.receiveTime);
+      shownCount = data.presentedFrames;
+      if (view === video) video.requestVideoFrameCallback(next);
+    });
+  }
+  function evenness() {
+    var sorted = gaps.slice().sort(function (a, b) { return a - b; }), wait = waits.slice().sort(function (a, b) { return a - b; });
+    function at(list, part) { return list.length ? Math.round(list[Math.min(list.length - 1, Math.floor(list.length * part))]) : '-'; }
+    var text = gaps.length + ' shown, middle ' + at(sorted, 0.5) + ', 95% ' + at(sorted, 0.95) + ', longest ' + at(sorted, 1) +
+      ', uneven ' + gaps.filter(function (gap) { return gap < 25 || gap > 42; }).length + ', after arriving ' + at(wait, 0.5) + '-' + at(wait, 0.95);
+    gaps = []; waits = [];
+    return text;
+  }
   function showTrack(event) {
-    try { event.receiver.playoutDelayHint = 0; } catch (error) {}
-    try { event.receiver.jitterBufferTarget = 0; } catch (error) {}
+    var hint = (event.track.kind === 'audio' ? options.soundBuffer : options.pictureBuffer) || 0;
+    try { event.receiver.playoutDelayHint = hint; } catch (error) {}
+    if (event.track.kind === 'audio' && options.split) {      // then the picture doesn't wait for the sound
+      var sound = document.createElement('audio');
+      sound.srcObject = new MediaStream([event.track]);
+      sound.autoplay = true;
+      document.body.appendChild(sound);
+      speaker = sound;
+      return;
+    }
     if (stream) { stream.addTrack(event.track); return; }
     stream = new MediaStream([event.track]);
     var video = document.createElement('video');
@@ -22,6 +51,7 @@
     video.srcObject = stream;
     video.addEventListener('playing', function () { document.getElementById('connecting').hidden = true; });
     fill(video);
+    watch(video);
     video.play().catch(function (error) {
       tell({ type: 'live-note', text: 'play: ' + error });
       video.muted = true;                 // rather a silent picture than none
@@ -63,17 +93,18 @@
           sound = 'sound buffer ' + (s.jitterBufferEmittedCount ? Math.round(s.jitterBufferDelay / s.jitterBufferEmittedCount * 1000) : '-') + ' ms, lost ' + s.packetsLost + ', filled in ' + s.concealedSamples;
         }
         if (s.type === 'inbound-rtp' && s.kind === 'video') {
-          picture = ({ type: 'live-stats', decoded: s.framesDecoded, dropped: s.framesDropped, size: s.frameWidth + 'x' + s.frameHeight,
+          picture = ({ type: 'live-stats', decoded: s.framesDecoded, dropped: s.framesDropped, received: s.framesReceived, freezes: s.freezeCount, size: s.frameWidth + 'x' + s.frameHeight,
                    buffer: s.jitterBufferEmittedCount ? Math.round(s.jitterBufferDelay / s.jitterBufferEmittedCount * 1000) : null,
                    decode: s.framesDecoded ? Math.round(s.totalDecodeTime / s.framesDecoded * 1000) : null, decoder: s.decoderImplementation });
         }
       });
-      if (picture) { picture.sound = sound; report(picture); }
+      if (picture) { picture.sound = sound; picture.even = evenness(); report(picture); }
     }).catch(function () {});
   }
 
   window.screenlinkLive = function (message, report) {
-    if (peer) { peer.close(); clearInterval(timer); if (view) view.remove(); view = null; peer = null; stream = null; }
+    if (peer) { peer.close(); clearInterval(timer); if (view) view.remove(); view = null; peer = null; stream = null; if (speaker) speaker.remove(); speaker = null; gaps = []; waits = []; lastShown = 0; }
+    options = message;
     tell = report;
     if (message.type !== 'live-offer') { document.getElementById('connecting').hidden = true; return; }
     peer = new RTCPeerConnection();
