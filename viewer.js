@@ -98,7 +98,11 @@
     var element = ready || document.createElement(isVideo ? 'video' : 'img');
     delete waiting[message.url];
     var previous = current && current.element;
-    if (previous && previous.pause) previous.pause();
+    if (previous && previous.pause) {
+      previous.pause();
+      // Some TVs can only decode one video at a time, so the next one would wait for this one forever.
+      if (isVideo) { previous.removeAttribute('src'); previous.load(); }
+    }
     current = { element: element, width: message.width, height: message.height, frame: message.frame, id: message.id, full: null };
     target = { scale: 1, x: 0, y: 0, rotation: 0 };
     shown = { scale: 1, x: 0, y: 0, rotation: 0 };
