@@ -159,7 +159,14 @@
     if (peer) { peer.close(); clearInterval(timer); if (view) view.remove(); view = null; peer = null; stream = null; if (speaker) speaker.remove(); speaker = null; gaps = []; waits = []; lastShown = 0; lastArrival = 0; countedBefore = 0; ready = []; beats = []; recentWork = []; recentWait = []; }
     options = message;
     tell = report;
-    if (message.type !== 'live-offer') { document.getElementById('connecting').hidden = true; return; }
+    if (message.type !== 'live-offer') {
+      document.getElementById('connecting').hidden = true;
+      clearInterval(stuckTimer);
+      if (message.end === 'blank') location.replace('about:blank');
+      if (message.end === 'close') window.close();
+      if (message.end === 'context') cast.framework.CastReceiverContext.getInstance().stop();
+      return;
+    }
     peer = new RTCPeerConnection();
     lastDraw = 0; newestAt = 0;
     clearInterval(stuckTimer); stuckTimer = setInterval(watchStuck, 100);
