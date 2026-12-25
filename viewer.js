@@ -111,9 +111,9 @@
     if (isVideo) {
       element.autoplay = true;
       element.addEventListener('loadeddata', appear);
-      ['playing', 'pause', 'ended', 'error'].forEach(function (name) {
+      ['playing', 'pause', 'ended', 'error', 'seeked'].forEach(function (name) {
         element.addEventListener(name, function () {
-          if (current.element === element) report({ type: name, id: message.id, time: element.currentTime,
+          if (current.element === element) report({ type: name === 'seeked' ? 'time' : name, id: message.id, time: element.currentTime, paused: element.paused,
             width: element.videoWidth, height: element.videoHeight, code: element.error ? element.error.code : 0 });
         });
       });
@@ -129,6 +129,12 @@
       stage.appendChild(element);
     }
   }
+
+  // The phone may play the same video, and follows this.
+  setInterval(function () {
+    var element = current && current.element;
+    if (element && element.pause && element.readyState > 1) report({ type: 'time', id: current.id, time: element.currentTime, paused: element.paused });
+  }, 1000);
 
   // Loads the next pictures quietly, so swiping shows them at once.
   function preload(urls) {
@@ -174,11 +180,12 @@
     }
   }
 
-  var isLive = false;      // mirroring, which comes back by itself after a lost connection
+  var isGallery = false;   // not mirroring, which comes back by itself after a lost connection
   function handle(message) {
     var element = current && current.element;
     switch (message.type) {
-      case 'show': isLive = false; connecting.hidden = true; show(message); break;
+      case 'ready': isGallery = true; say('Connected, you can browse your gallery now.', false); break;
+      case 'show': isGallery = true; connecting.hidden = true; show(message); break;
       case 'test-way': way = message.way; say(message.label, true); draw(); paint(); break;
       case 'preload': preload(message.urls); break;
       case 'sharp': sharpen(message); break;
@@ -200,7 +207,7 @@
 
   // An experiment with live pictures. Its code is only loaded when asked for.
   function live(message) {
-    isLive = message.type === 'live-offer';
+    isGallery = false;
     if (window.screenlinkLive) { window.screenlinkLive(message, report); return; }
     // It's still loading.
     document.getElementById('live').addEventListener('load', function () { window.screenlinkLive(message, report); });
@@ -237,8 +244,8 @@
     context.addEventListener(cast.framework.system.EventType.READY, function () { ready = performance.now(); });
     // The phone serves the photos and videos, so when it's gone (ScreenLink was closed, say), nothing can go on here.
     context.addEventListener(cast.framework.system.EventType.SENDER_DISCONNECTED, function () {
-      if (!current || isLive || context.getSenders().length) return;
-      if (current.element.pause) current.element.pause();
+      if (!isGallery || context.getSenders().length) return;
+      if (current && current.element.pause) current.element.pause();
       context.stop();
     });
     context.start(options);
