@@ -34,7 +34,7 @@
   // Ways to zoom a playing video, to compare on a TV: transform, size, layer or canvas.
   var way = 'transform', canvas = null;
   function paint() {
-    if (way !== 'canvas' || !current || !current.element.pause) { if (canvas) canvas.remove(); canvas = null; return; }
+    if (!/canvas/.test(way) || !current || !current.element.pause) { if (canvas) canvas.remove(); canvas = null; return; }
     if (!canvas) { canvas = document.createElement('canvas'); canvas.width = 1920; canvas.height = 1080; canvas.className = 'on'; canvas.style.cssText = 'width:100vw;height:100vh;left:0;top:0'; stage.appendChild(canvas); }
     var c = canvas.getContext('2d'), W = 1920, H = 1080, w = parseFloat(current.element.style.width) / window.innerWidth * W, h = parseFloat(current.element.style.height) / window.innerHeight * H;
     c.setTransform(1, 0, 0, 1, 0, 0); c.fillRect(0, 0, W, H);
@@ -64,6 +64,12 @@
     style.transform = 'translate(' + shown.x * W + 'px,' + shown.y * H + 'px) rotate(' +
                       shown.rotation + 'deg) scale(' + shown.scale + ')';
     style.filter = way === 'layer' ? 'brightness(1.001)' : '';
+    if (current.element.pause) {
+      style.opacity = way === 'canvas-clear' ? 0 : '';
+      style.visibility = way === 'canvas-hidden' ? 'hidden' : '';
+      if (way === 'canvas-off') current.element.remove(); else if (!current.element.parentNode) stage.appendChild(current.element);
+      if (way === 'small') style.transform = 'translate(' + shown.x * W / 2 + 'px,' + shown.y * H / 2 + 'px) scale(' + shown.scale / 5 + ')';
+    }
     if (way === 'size' && current.element.pause) {
       style.width = w * shown.scale + 'px';
       style.height = h * shown.scale + 'px';
