@@ -31,6 +31,18 @@
   var waiting = {};        // pictures loaded ahead of time, by address
   var report = function () {};
 
+  // Ways to zoom a playing video, to compare on a TV: transform, size, layer or canvas.
+  var way = 'transform', canvas = null;
+  function paint() {
+    if (way !== 'canvas' || !current || !current.element.pause) { if (canvas) canvas.remove(); canvas = null; return; }
+    if (!canvas) { canvas = document.createElement('canvas'); canvas.width = 1920; canvas.height = 1080; canvas.className = 'on'; canvas.style.cssText = 'width:100vw;height:100vh;left:0;top:0'; stage.appendChild(canvas); }
+    var c = canvas.getContext('2d'), W = 1920, H = 1080, w = parseFloat(current.element.style.width) / window.innerWidth * W, h = parseFloat(current.element.style.height) / window.innerHeight * H;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.fillRect(0, 0, W, H);
+    c.translate(W / 2 + shown.x * W, H / 2 + shown.y * H); c.rotate(shown.rotation * Math.PI / 180); c.scale(shown.scale, shown.scale);
+    c.drawImage(current.element, -w / 2, -h / 2, w, h);
+    requestAnimationFrame(paint);
+  }
+
   function draw() {
     if (!current) return;
     var W = window.innerWidth, H = window.innerHeight;
@@ -51,6 +63,14 @@
     style.marginTop = -h / 2 + 'px';
     style.transform = 'translate(' + shown.x * W + 'px,' + shown.y * H + 'px) rotate(' +
                       shown.rotation + 'deg) scale(' + shown.scale + ')';
+    style.filter = way === 'layer' ? 'brightness(1.001)' : '';
+    if (way === 'size' && current.element.pause) {
+      style.width = w * shown.scale + 'px';
+      style.height = h * shown.scale + 'px';
+      style.marginLeft = -w * shown.scale / 2 + shown.x * W + 'px';
+      style.marginTop = -h * shown.scale / 2 + shown.y * H + 'px';
+      style.transform = 'rotate(' + shown.rotation + 'deg)';
+    }
   }
 
   // Ease towards the newest position so 30 updates a second look smooth.
@@ -154,10 +174,12 @@
     }
   }
 
+  var isLive = false;      // mirroring, which comes back by itself after a lost connection
   function handle(message) {
     var element = current && current.element;
     switch (message.type) {
-      case 'show': connecting.hidden = true; show(message); break;
+      case 'show': isLive = false; connecting.hidden = true; show(message); break;
+      case 'test-way': way = message.way; say(message.label, true); draw(); paint(); break;
       case 'preload': preload(message.urls); break;
       case 'sharp': sharpen(message); break;
       case 'full': if (current && message.id === current.id) current.full = message.url; break;
@@ -178,6 +200,7 @@
 
   // An experiment with live pictures. Its code is only loaded when asked for.
   function live(message) {
+    isLive = message.type === 'live-offer';
     if (window.screenlinkLive) { window.screenlinkLive(message, report); return; }
     // It's still loading.
     document.getElementById('live').addEventListener('load', function () { window.screenlinkLive(message, report); });
@@ -212,6 +235,12 @@
     options.customNamespaces = {};
     options.customNamespaces[NAMESPACE] = cast.framework.system.MessageType.JSON;
     context.addEventListener(cast.framework.system.EventType.READY, function () { ready = performance.now(); });
+    // The phone serves the photos and videos, so when it's gone (ScreenLink was closed, say), nothing can go on here.
+    context.addEventListener(cast.framework.system.EventType.SENDER_DISCONNECTED, function () {
+      if (!current || isLive || context.getSenders().length) return;
+      if (current.element.pause) current.element.pause();
+      context.stop();
+    });
     context.start(options);
   }
 })();
