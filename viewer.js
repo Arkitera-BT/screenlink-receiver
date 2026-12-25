@@ -31,18 +31,6 @@
   var waiting = {};        // pictures loaded ahead of time, by address
   var report = function () {};
 
-  // Ways to zoom a playing video, to compare on a TV: transform, size, layer or canvas.
-  var way = 'transform', canvas = null;
-  function paint() {
-    if (!/canvas/.test(way) || !current || !current.element.pause) { if (canvas) canvas.remove(); canvas = null; return; }
-    if (!canvas) { canvas = document.createElement('canvas'); canvas.width = 1920; canvas.height = 1080; canvas.className = 'on'; canvas.style.cssText = 'width:100vw;height:100vh;left:0;top:0'; stage.appendChild(canvas); }
-    var c = canvas.getContext('2d'), W = 1920, H = 1080, w = parseFloat(current.element.style.width) / window.innerWidth * W, h = parseFloat(current.element.style.height) / window.innerHeight * H;
-    c.setTransform(1, 0, 0, 1, 0, 0); c.fillRect(0, 0, W, H);
-    c.translate(W / 2 + shown.x * W, H / 2 + shown.y * H); c.rotate(shown.rotation * Math.PI / 180); c.scale(shown.scale, shown.scale);
-    c.drawImage(current.element, -w / 2, -h / 2, w, h);
-    requestAnimationFrame(paint);
-  }
-
   function draw() {
     if (!current) return;
     var W = window.innerWidth, H = window.innerHeight;
@@ -63,20 +51,6 @@
     style.marginTop = -h / 2 + 'px';
     style.transform = 'translate(' + shown.x * W + 'px,' + shown.y * H + 'px) rotate(' +
                       shown.rotation + 'deg) scale(' + shown.scale + ')';
-    style.filter = way === 'layer' ? 'brightness(1.001)' : '';
-    if (current.element.pause) {
-      style.opacity = way === 'canvas-clear' ? 0 : '';
-      style.visibility = way === 'canvas-hidden' ? 'hidden' : '';
-      if (way === 'canvas-off') current.element.remove(); else if (!current.element.parentNode) stage.appendChild(current.element);
-      if (way === 'small') style.transform = 'translate(' + shown.x * W / 2 + 'px,' + shown.y * H / 2 + 'px) scale(' + shown.scale / 5 + ')';
-    }
-    if (way === 'size' && current.element.pause) {
-      style.width = w * shown.scale + 'px';
-      style.height = h * shown.scale + 'px';
-      style.marginLeft = -w * shown.scale / 2 + shown.x * W + 'px';
-      style.marginTop = -h * shown.scale / 2 + shown.y * H + 'px';
-      style.transform = 'rotate(' + shown.rotation + 'deg)';
-    }
   }
 
   // Ease towards the newest position so 30 updates a second look smooth.
@@ -98,11 +72,7 @@
     var element = ready || document.createElement(isVideo ? 'video' : 'img');
     delete waiting[message.url];
     var previous = current && current.element;
-    if (previous && previous.pause) {
-      previous.pause();
-      // Some TVs can only decode one video at a time, so the next one would wait for this one forever.
-      if (isVideo) { previous.removeAttribute('src'); previous.load(); }
-    }
+    if (previous && previous.pause) previous.pause();
     current = { element: element, width: message.width, height: message.height, frame: message.frame, id: message.id, full: null };
     target = { scale: 1, x: 0, y: 0, rotation: 0 };
     shown = { scale: 1, x: 0, y: 0, rotation: 0 };
@@ -119,7 +89,9 @@
       });
     }
     if (isVideo) {
-      element.autoplay = true;
+      element.autoplay = !message.paused;
+      element.preload = 'auto';
+      if (message.from) element.addEventListener('loadedmetadata', function () { element.currentTime = message.from; }, { once: true });
       element.addEventListener('loadeddata', appear);
       ['playing', 'pause', 'ended', 'error', 'seeked'].forEach(function (name) {
         element.addEventListener(name, function () {
@@ -141,18 +113,12 @@
   }
 
   // The phone may play the same video, and follows this. TVs say "playing" up to 3 s before the picture moves.
-  var lastTime = 0, frames = 0;
-  (function count() { frames++; requestAnimationFrame(count); })();
-  function note() {
-    var r = current.element.getBoundingClientRect();
-    return way + ' box ' + [r.left, r.top, r.width, r.height].map(Math.round).join(',') + ' want ' + target.scale + ' shown ' + shown.scale.toFixed(2) +
-      ' frames ' + frames + ' ' + document.visibilityState + ' animating ' + animating + ' stage ' + stage.children.length + ' natural ' + current.element.videoWidth + 'x' + current.element.videoHeight;
-  }
+  var lastTime = 0;
   setInterval(function () {
     var element = current && current.element;
     if (!element || !element.pause || element.readyState < 2) return;
     var time = element.currentTime;
-    report({ type: 'time', id: current.id, time: time, moving: !element.paused && time !== lastTime, note: note() });
+    report({ type: 'time', id: current.id, time: time, moving: !element.paused && time !== lastTime });
     lastTime = time;
   }, 500);
 
@@ -206,7 +172,6 @@
     switch (message.type) {
       case 'ready': isGallery = true; say('Connected, you can browse your gallery now.', false); break;
       case 'show': isGallery = true; connecting.hidden = true; show(message); break;
-      case 'test-way': way = message.way; say(message.label, true); draw(); paint(); break;
       case 'preload': preload(message.urls); break;
       case 'sharp': sharpen(message); break;
       case 'full': if (current && message.id === current.id) current.full = message.url; break;
