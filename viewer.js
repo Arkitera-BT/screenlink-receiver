@@ -131,12 +131,18 @@
   }
 
   // The phone may play the same video, and follows this. TVs say "playing" up to 3 s before the picture moves.
-  var lastTime = 0;
+  var lastTime = 0, frames = 0;
+  (function count() { frames++; requestAnimationFrame(count); })();
+  function note() {
+    var r = current.element.getBoundingClientRect();
+    return way + ' box ' + [r.left, r.top, r.width, r.height].map(Math.round).join(',') + ' want ' + target.scale + ' shown ' + shown.scale.toFixed(2) +
+      ' frames ' + frames + ' ' + document.visibilityState + ' animating ' + animating + ' stage ' + stage.children.length + ' natural ' + current.element.videoWidth + 'x' + current.element.videoHeight;
+  }
   setInterval(function () {
     var element = current && current.element;
     if (!element || !element.pause || element.readyState < 2) return;
     var time = element.currentTime;
-    report({ type: 'time', id: current.id, time: time, moving: !element.paused && time !== lastTime });
+    report({ type: 'time', id: current.id, time: time, moving: !element.paused && time !== lastTime, note: note() });
     lastTime = time;
   }, 500);
 
