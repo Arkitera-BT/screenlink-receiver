@@ -270,8 +270,10 @@
     if (need === null) { film.asked = null; return; }
     // The part that's loading now will contain it in a moment.
     if (!film.isDone && need > film.start - 0.3 && need < film.end + 3) return;
-    if (film.asked !== null && Math.abs(film.asked - need) < 0.5) return;
-    film.asked = need;
+    // Ask again when it gets urgent, or when no answer came.
+    var last = film.asked, moment = performance.now();
+    if (last && Math.abs(last.time - need) < 0.5 && last.now === !end && moment - last.at < 3000) return;
+    film.asked = { time: need, now: !end, at: moment };
     report({ type: 'need', id: film.id, time: need, now: !end });
   }
 
