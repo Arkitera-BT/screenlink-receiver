@@ -172,6 +172,11 @@
     switch (message.type) {
       case 'ready': isGallery = true; say('Connected, you can browse your gallery now.', false); break;
       case 'show': isGallery = true; connecting.hidden = true; show(message); break;
+      case 'probe':
+        fetch(message.url).then(function (r) { var n = 0, t = performance.now(), reader = r.body.getReader(); return reader.read().then(function next(part) { if (part.done) return n + ' bytes in ' + Math.round(performance.now() - t) + ' ms'; n += part.value.length; return reader.read().then(next); }); })
+          .then(function (text) { return 'fetch works, ' + text; }, function (error) { return 'fetch failed: ' + error; })
+          .then(function (text) { report({ type: 'probe', text: text, mse: !!window.MediaSource && MediaSource.isTypeSupported('video/mp4; codecs="avc1.640028,mp4a.40.2"') }); });
+        break;
       case 'preload': preload(message.urls); break;
       case 'sharp': sharpen(message); break;
       case 'full': if (current && message.id === current.id) current.full = message.url; break;
