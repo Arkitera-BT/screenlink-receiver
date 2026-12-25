@@ -38,12 +38,6 @@
     var fit = Math.min(W / (sideways ? current.height : current.width),
                        H / (sideways ? current.width : current.height));
     var w = current.width * fit, h = current.height * fit;
-    if (current.frame) {
-      // The video file is a 16:9 frame around the picture, so make the element that much larger.
-      var inside = Math.min(current.frame.width / current.width, current.frame.height / current.height);
-      w = current.frame.width / inside * fit;
-      h = current.frame.height / inside * fit;
-    }
     var style = current.element.style;
     style.width = w + 'px';
     style.height = h + 'px';
@@ -67,13 +61,21 @@
   }
 
   function show(message) {
-    var isVideo = message.kind === 'video';
-    var ready = !isVideo && waiting[message.url];
-    var element = ready || document.createElement(isVideo ? 'video' : 'img');
+    var ready = waiting[message.url];
+    var element = ready || new Image();
     delete waiting[message.url];
+    // Plain src attributes on purpose, so any picture works, wherever it comes from.
+    if (!ready) element.src = message.url;
+    present(element, message);
+  }
+
+  // Puts a photo or video on the screen, once there's something to see.
+  function present(element, message) {
+    var isVideo = !!element.pause;
     var previous = current && current.element;
     if (previous && previous.pause) previous.pause();
-    current = { element: element, width: message.width, height: message.height, frame: message.frame, id: message.id, full: null };
+    if (film && film.element !== element) { if (film.load) film.load.abort(); film = null; }
+    current = { element: element, width: message.width, height: message.height, id: message.id };
     target = { scale: 1, x: 0, y: 0, rotation: 0 };
     shown = { scale: 1, x: 0, y: 0, rotation: 0 };
     draw();
@@ -88,35 +90,25 @@
         }
       });
     }
-    if (isVideo) {
-      element.autoplay = !message.paused;
-      element.preload = 'auto';
-      if (message.from) element.addEventListener('loadedmetadata', function () { element.currentTime = message.from; }, { once: true });
-      element.addEventListener('loadeddata', appear);
-      ['playing', 'pause', 'ended', 'error', 'seeked'].forEach(function (name) {
-        element.addEventListener(name, function () {
-          if (current.element === element) report({ type: name === 'seeked' ? 'time' : name, id: message.id, time: element.currentTime, moving: false,
-            width: element.videoWidth, height: element.videoHeight, code: element.error ? element.error.code : 0 });
-        });
+    stage.appendChild(element);
+    if (!isVideo) { element.decode().catch(function () {}).then(appear); return; }
+    element.autoplay = !message.paused;
+    element.addEventListener('loadeddata', appear, { once: true });
+    ['playing', 'pause', 'ended', 'error', 'seeked'].forEach(function (name) {
+      element.addEventListener(name, function () {
+        if (current.element === element) report({ type: name === 'seeked' ? 'time' : name, id: message.id, time: element.currentTime, moving: false,
+          code: element.error ? element.error.code + ' ' + element.error.message : 0 });
       });
-    }
-    // Plain src attributes on purpose: this page is HTTPS and the phone serves HTTP.
-    // Browsers block fetch() there, but allow images and video from a numeric address.
-    if (ready) {
-      stage.appendChild(element);
-      element.decode().catch(function () {}).then(appear);
-    } else {
-      if (!isVideo) element.addEventListener('load', appear);
-      element.src = message.url;
-      stage.appendChild(element);
-    }
+    });
   }
 
   // The phone may play the same video, and follows this. TVs say "playing" up to 3 s before the picture moves.
   var lastTime = 0;
   setInterval(function () {
     var element = current && current.element;
-    if (!element || !element.pause || element.readyState < 2) return;
+    if (!element || !element.pause) return;
+    check();
+    if (element.readyState < 1) return;
     var time = element.currentTime;
     report({ type: 'time', id: current.id, time: time, moving: !element.paused && time !== lastTime });
     lastTime = time;
@@ -151,19 +143,136 @@
     }).catch(function () {});
   }
 
-  function skip(element, seconds) {
-    var time = Math.max(0, element.currentTime + seconds);
-    if (current.full) {
-      // The first copy arrived while it was being converted, and can't jump. This one can.
-      element.src = current.full;
-      current.full = null;
-      element.addEventListener('loadedmetadata', function () {
-        element.currentTime = Math.min(element.duration || time, time);
-        element.play();
-      }, { once: true });
-    } else if (isFinite(element.duration)) {
-      element.currentTime = Math.min(element.duration, time);
+  // One video keeps running, and the phone sends the parts that are needed: more of it, another place, or the same
+  // place zoomed. A new video for each of those would interrupt and flash. The phone converts while this plays.
+  // Times are in seconds of the whole video.
+  var AHEAD = 20, BEHIND = 15;
+  var film = null;         // { id, element, source, buffer, duration, load, asked }
+
+  function feed(message) {
+    if (!film || film.id !== message.id) openFilm(message);
+    var mine = film, before = mine.work;
+    if (mine.load) mine.load.abort();
+    var load = mine.load = new AbortController();
+    mine.asked = null;
+    mine.isDone = false;
+    mine.start = mine.end = message.at;     // what this load brings
+    var isStill = false;
+    mine.work = mine.opened.then(function () { return before; }).then(function () { return quiet(mine); }).then(function () {
+      if (load.signal.aborted) return;
+      if (mine.source.readyState === 'ended') mine.buffer.remove(0, 0.001);      // opens it again
+      return quiet(mine);
+    }).then(function () {
+      if (load.signal.aborted) return;
+      mine.buffer.abort();                                // forget half a piece
+      mine.buffer.timestampOffset = message.from;
+      if (!message.replace) return;
+      // What's still there looks different. Keep just enough to go on until the new part arrives.
+      isStill = mine.element.paused;
+      if (isStill) return cut(mine, 0, Infinity);
+      return cut(mine, 0, mine.element.currentTime - 1).then(function () { return cut(mine, Math.max(message.at, mine.element.currentTime) + 1.5, Infinity); });
+    }).then(function () { if (!load.signal.aborted) return fetch(message.url, { signal: load.signal }); }).then(function (reply) {
+      if (!reply) return;
+      if (!reply.ok) throw new Error('status ' + reply.status);
+      var reader = reply.body.getReader();
+      return reader.read().then(function next(part) {
+        if (load.signal.aborted) return;
+        if (part.done) { mine.isDone = true; return; }
+        return room(mine, load).then(function () { return append(mine, part.value, load); }).then(function () {
+          mine.end = Math.max(mine.end, until(mine, mine.end));
+          // A paused picture is only drawn again after a jump, even one to the same place.
+          if (isStill && until(mine, mine.element.currentTime)) { isStill = false; mine.element.currentTime = mine.element.currentTime; }
+          return reader.read();
+        }).then(next);
+      });
+    }).catch(function (error) {
+      if (!load.signal.aborted && film === mine) report({ type: 'error', id: mine.id, code: String(error) });
+    });
+  }
+
+  function openFilm(message) {
+    var element = document.createElement('video'), source = new MediaSource(), mine;
+    mine = film = { id: message.id, element: element, source: source, duration: message.duration, work: Promise.resolve() };
+    mine.opened = new Promise(function (done) {
+      source.addEventListener('sourceopen', function () {
+        if (mine.buffer) return;
+        mine.buffer = source.addSourceBuffer(message.codecs);
+        source.duration = message.duration;
+        done();
+      });
+    });
+    element.src = URL.createObjectURL(source);
+    if (message.at) element.currentTime = message.at;
+    present(element, message);
+  }
+
+  function quiet(mine) {
+    return new Promise(function (done) {
+      if (!mine.buffer.updating) done(); else mine.buffer.addEventListener('updateend', done, { once: true });
+    });
+  }
+  function cut(mine, from, to) {
+    return quiet(mine).then(function () {
+      if (to <= from || from >= mine.source.duration || mine.source.readyState === 'closed') return;
+      mine.buffer.remove(from, Math.min(to, mine.source.duration));
+      return quiet(mine);
+    });
+  }
+  function append(mine, data, load) {
+    return quiet(mine).then(function () {
+      if (load.signal.aborted) return;
+      try { mine.buffer.appendBuffer(data); } catch (error) {
+        if (error.name !== 'QuotaExceededError') throw error;
+        return cut(mine, 0, mine.element.currentTime - 5).then(function () { return pause(500, load); }).then(function () { return append(mine, data, load); });
+      }
+      return quiet(mine);
+    });
+  }
+  function pause(time, load) {
+    return new Promise(function (done) { setTimeout(done, time); load.signal.addEventListener('abort', done, { once: true }); });
+  }
+
+  // How far the video could play on from a moment, or 0 if that moment isn't here.
+  function until(mine, time) {
+    var parts = mine.buffer ? mine.buffer.buffered : [];
+    for (var i = 0; i < parts.length; i++) if (parts.start(i) <= time + 0.15 && parts.end(i) > time + 0.05) return parts.end(i);
+    return 0;
+  }
+  // TVs have little memory, so load only a bit ahead, and drop what was seen a while ago.
+  function room(mine, load) {
+    var now = mine.element.currentTime;
+    if (load.signal.aborted) return Promise.resolve();
+    if (until(mine, now) < now + AHEAD) {
+      var parts = mine.buffer.buffered;
+      return parts.length && parts.start(0) < now - BEHIND - 5 ? cut(mine, 0, now - BEHIND) : Promise.resolve();
     }
+    return pause(300, load).then(function () { return room(mine, load); });
+  }
+  function finish(mine) {
+    if (!mine.isDone) return;           // it can't end in the middle of a piece
+    quiet(mine).then(function () {
+      if (mine.isDone && until(mine, mine.element.currentTime) > mine.duration - 0.5 && mine.source.readyState === 'open') mine.source.endOfStream();
+    });
+  }
+
+  function seek(time) {
+    if (!film) return;
+    film.element.currentTime = Math.min(time, Math.max(0, film.duration - 0.2));
+    check();
+  }
+  // Asks the phone for more when the next part isn't on its way.
+  function check() {
+    if (!film || !film.buffer || !current || current.element !== film.element) return;
+    var now = film.element.currentTime, end = until(film, now);
+    if (end > film.duration - 0.5) return finish(film);
+    if (film.element.ended || now > film.duration - 0.1) return;
+    var need = !end ? now : film.isDone && end < now + 8 ? end : null;
+    if (need === null) { film.asked = null; return; }
+    // The part that's loading now will contain it in a moment.
+    if (!film.isDone && need > film.start - 0.3 && need < film.end + 3) return;
+    if (film.asked !== null && Math.abs(film.asked - need) < 0.5) return;
+    film.asked = need;
+    report({ type: 'need', id: film.id, time: need, now: !end });
   }
 
   var isGallery = false;   // not mirroring, which comes back by itself after a lost connection
@@ -172,14 +281,11 @@
     switch (message.type) {
       case 'ready': isGallery = true; say('Connected, you can browse your gallery now.', false); break;
       case 'show': isGallery = true; connecting.hidden = true; show(message); break;
-      case 'probe':
-        fetch(message.url).then(function (r) { var n = 0, t = performance.now(), reader = r.body.getReader(); return reader.read().then(function next(part) { if (part.done) return n + ' bytes in ' + Math.round(performance.now() - t) + ' ms'; n += part.value.length; return reader.read().then(next); }); })
-          .then(function (text) { return 'fetch works, ' + text; }, function (error) { return 'fetch failed: ' + error; })
-          .then(function (text) { report({ type: 'probe', text: text, mse: !!window.MediaSource && MediaSource.isTypeSupported('video/mp4; codecs="avc1.640028,mp4a.40.2"') }); });
-        break;
       case 'preload': preload(message.urls); break;
       case 'sharp': sharpen(message); break;
-      case 'full': if (current && message.id === current.id) current.full = message.url; break;
+      case 'feed': isGallery = true; connecting.hidden = true; feed(message); break;
+      case 'seek': seek(message.time); break;
+      case 'complete': if (film) { film.duration = message.time; finish(film); } break;
       case 'hello': report({ type: 'hello', version: 3, screen: window.innerWidth + 'x' + window.innerHeight, density: window.devicePixelRatio, loading: loading() }); break;
       case 'view':
         target = { scale: message.scale, x: message.x, y: message.y, rotation: message.rotation };
@@ -191,7 +297,6 @@
       case 'live-offer': case 'live-stop': live(message); break;
       case 'play': if (element && element.play) element.play(); break;
       case 'pause': if (element && element.pause) element.pause(); break;
-      case 'skip': if (element && element.pause) skip(element, message.seconds); break;
     }
   }
 
