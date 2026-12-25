@@ -113,7 +113,7 @@
       element.addEventListener('loadeddata', appear);
       ['playing', 'pause', 'ended', 'error', 'seeked'].forEach(function (name) {
         element.addEventListener(name, function () {
-          if (current.element === element) report({ type: name === 'seeked' ? 'time' : name, id: message.id, time: element.currentTime, paused: element.paused,
+          if (current.element === element) report({ type: name === 'seeked' ? 'time' : name, id: message.id, time: element.currentTime, moving: false,
             width: element.videoWidth, height: element.videoHeight, code: element.error ? element.error.code : 0 });
         });
       });
@@ -130,11 +130,15 @@
     }
   }
 
-  // The phone may play the same video, and follows this.
+  // The phone may play the same video, and follows this. TVs say "playing" up to 3 s before the picture moves.
+  var lastTime = 0;
   setInterval(function () {
     var element = current && current.element;
-    if (element && element.pause && element.readyState > 1) report({ type: 'time', id: current.id, time: element.currentTime, paused: element.paused });
-  }, 1000);
+    if (!element || !element.pause || element.readyState < 2) return;
+    var time = element.currentTime;
+    report({ type: 'time', id: current.id, time: time, moving: !element.paused && time !== lastTime });
+    lastTime = time;
+  }, 500);
 
   // Loads the next pictures quietly, so swiping shows them at once.
   function preload(urls) {
