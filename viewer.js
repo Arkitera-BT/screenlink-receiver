@@ -6,6 +6,12 @@
   var stage = document.getElementById('stage');
   var connecting = document.getElementById('connecting');
 
+  // Until the phone sends its own text, in the TV's language.
+  var LANGUAGE = (navigator.language || 'en').slice(0, 2).toLowerCase();
+  var CONNECTING = { de: 'Verbinden …', fr: 'Connexion…', es: 'Conectando…', zh: '正在连接…', tr: 'Bağlanıyor…' }[LANGUAGE] || 'Connecting…';
+  window.screenlinkConnecting = CONNECTING;
+  connecting.firstChild.textContent = CONNECTING;
+
   // A short message in the middle of an empty screen, or at the bottom over a picture.
   var hush = null;
   function say(text, isOver) {
@@ -295,7 +301,7 @@
   function handle(message) {
     var element = current && current.element;
     switch (message.type) {
-      case 'ready': isGallery = true; say('Connected, you can browse your gallery now.', false); break;
+      case 'ready': isGallery = true; say(message.text || 'Connected, you can browse your gallery now.', false); break;
       case 'show': isGallery = true; connecting.hidden = true; show(message); break;
       case 'preload': preload(message.urls); break;
       case 'sharp': sharpen(message); break;
@@ -308,8 +314,8 @@
         if (shown.rotation !== target.rotation) shown = Object.assign({}, target);
         if (!animating) { animating = true; requestAnimationFrame(step); }
         break;
-      case 'live-wait': say('Connecting…', false); break;
-      case 'live-quality': say('Switching to ' + message.name, true); hushSoon(message.changesSize); break;
+      case 'live-wait': say(message.text || CONNECTING, false); break;
+      case 'live-quality': say(message.text || 'Switching to ' + message.name, true); hushSoon(message.changesSize); break;
       case 'live-offer': case 'live-stop': live(message); break;
       case 'play': if (element && element.play) element.play(); break;
       case 'pause': if (element && element.pause) element.pause(); break;

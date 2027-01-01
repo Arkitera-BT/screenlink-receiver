@@ -170,7 +170,7 @@
     };
     peer.onconnectionstatechange = function () {
       var label = document.getElementById('connecting'), state = peer && peer.connectionState;
-      if (state === 'disconnected') window.screenlinkSay('Connecting…', true);
+      if (state === 'disconnected') window.screenlinkSay(window.screenlinkConnecting, true);
       if (state === 'connected' && stream && view && view.currentTime > 0) label.hidden = true;
       report({ type: 'live-state', state: state }); };
     report({ type: 'live-info', agent: navigator.userAgent, webCodecs: typeof VideoDecoder });
