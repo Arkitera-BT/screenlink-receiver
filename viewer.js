@@ -288,11 +288,6 @@
       case 'sharp': sharpen(message); break;
       case 'feed': isGallery = true; connecting.hidden = true; feed(message); break;
       case 'seek': seek(message.time); break;
-      case 'look':        // for tests: colours at the left edge and at the top
-        try { var c = document.createElement('canvas'); c.width = 64; c.height = 36; var g = c.getContext('2d'); g.drawImage(element, 0, 0, 64, 36);
-          report({ type: 'look', time: element.currentTime, left: [].slice.call(g.getImageData(2, 20, 1, 1).data), top: [].slice.call(g.getImageData(32, 2, 1, 1).data) });
-        } catch (error) { report({ type: 'look', problem: String(error) }); }
-        break;
       case 'complete': if (film) { film.duration = message.time; finish(film); } break;
       case 'hello': report({ type: 'hello', version: 3, screen: window.innerWidth + 'x' + window.innerHeight, density: window.devicePixelRatio, loading: loading() }); break;
       case 'view':
