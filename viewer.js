@@ -154,6 +154,7 @@
     var mine = film, before = mine.work;
     if (mine.load) mine.load.abort();
     var load = mine.load = new AbortController();
+    mine.n = message.n;                     // tells the phone which part an answer is about
     mine.asked = null;
     mine.isDone = false;
     mine.start = mine.end = message.at;     // what this load brings
@@ -186,7 +187,7 @@
         }).then(next);
       });
     }).catch(function (error) {
-      if (!load.signal.aborted && film === mine) report({ type: 'error', id: mine.id, code: String(error) });
+      if (!load.signal.aborted && film === mine) report({ type: 'error', id: mine.id, n: message.n, code: String(error) });
     });
   }
 
@@ -274,7 +275,7 @@
     var last = film.asked, moment = performance.now();
     if (last && Math.abs(last.time - need) < 0.5 && last.now === !end && moment - last.at < 3000) return;
     film.asked = { time: need, now: !end, at: moment };
-    report({ type: 'need', id: film.id, time: need, now: !end });
+    report({ type: 'need', id: film.id, n: film.n, time: need, now: !end });
   }
 
   var isGallery = false;   // not mirroring, which comes back by itself after a lost connection
@@ -287,6 +288,11 @@
       case 'sharp': sharpen(message); break;
       case 'feed': isGallery = true; connecting.hidden = true; feed(message); break;
       case 'seek': seek(message.time); break;
+      case 'look':        // for tests: colours at the left edge and at the top
+        try { var c = document.createElement('canvas'); c.width = 64; c.height = 36; var g = c.getContext('2d'); g.drawImage(element, 0, 0, 64, 36);
+          report({ type: 'look', time: element.currentTime, left: [].slice.call(g.getImageData(2, 20, 1, 1).data), top: [].slice.call(g.getImageData(32, 2, 1, 1).data) });
+        } catch (error) { report({ type: 'look', problem: String(error) }); }
+        break;
       case 'complete': if (film) { film.duration = message.time; finish(film); } break;
       case 'hello': report({ type: 'hello', version: 3, screen: window.innerWidth + 'x' + window.innerHeight, density: window.devicePixelRatio, loading: loading() }); break;
       case 'view':
