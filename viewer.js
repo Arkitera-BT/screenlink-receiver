@@ -158,7 +158,7 @@
     mine.asked = null;
     mine.isDone = false;
     mine.start = mine.end = message.at;     // what this load brings
-    var isStill = false;
+    var isStill = false, kept = null;
     mine.work = mine.opened.then(function () { return before; }).then(function () { return quiet(mine); }).then(function () {
       if (load.signal.aborted) return;
       if (mine.source.readyState === 'ended') mine.buffer.remove(0, 0.001);      // opens it again
@@ -171,7 +171,10 @@
       // What's still there looks different. Keep just enough to go on until the new part arrives.
       isStill = mine.element.paused;
       if (isStill) return cut(mine, 0, Infinity);
-      return cut(mine, 0, mine.element.currentTime - 1).then(function () { return cut(mine, Math.max(message.at, mine.element.currentTime) + 1.5, Infinity); });
+      return cut(mine, 0, mine.element.currentTime - 1).then(function () {
+        kept = Math.max(message.at, mine.element.currentTime) + 1.5;
+        return cut(mine, kept, Infinity);
+      });
     }).then(function () { if (!load.signal.aborted) return fetch(message.url, { signal: load.signal }); }).then(function (reply) {
       if (!reply) return;
       if (!reply.ok) throw new Error('status ' + reply.status);
@@ -183,12 +186,22 @@
           mine.end = Math.max(mine.end, until(mine, mine.end));
           // A paused picture is only drawn again after a jump, even one to the same place.
           if (isStill && until(mine, mine.element.currentTime)) { isStill = false; mine.element.currentTime = mine.element.currentTime; }
+          if (kept !== null) { renew(mine, load, message.from, kept); kept = null; }
           return reader.read();
         }).then(next);
       });
     }).catch(function (error) {
       if (!load.signal.aborted && film === mine) report({ type: 'error', id: mine.id, n: message.n, code: String(error) });
     });
+  }
+
+  // Some TVs take many seconds of video in advance (8 on a Samsung monitor) and would show the old look until then.
+  // A jump to the same moment makes them start over with the new part, once that's there.
+  function renew(mine, load, from, kept) {
+    var now = mine.element.currentTime, end = until(mine, now);
+    if (load.signal.aborted || film !== mine) return;
+    if (now < from + 0.05 || end < Math.min(kept + 0.1, mine.duration - 0.5)) { setTimeout(function () { renew(mine, load, from, kept); }, 50); return; }
+    mine.element.currentTime = now;
   }
 
   function openFilm(message) {
